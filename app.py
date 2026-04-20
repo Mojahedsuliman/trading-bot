@@ -7,10 +7,7 @@ from datetime import datetime, timedelta
 import threading
 from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 import os
-
-# ========== إعدادات الوقت ==========
-apihelper.READ_TIMEOUT = 60
-apihelper.CONNECT_TIMEOUT = 60
+from flask import Flask
 
 # ========== إعدادات البوت ==========
 TOKEN = "8770804155:AAGisTnHi_91GiYPOV5m2Hg8x_-h1n4Gy4g"
@@ -18,9 +15,15 @@ CHAT_ID = 7779443498
 # ==========================================
 
 bot = telebot.TeleBot(TOKEN)
-bot.remove_webhook()
 
-# ========== جلب جميع العملات من Binance ==========
+# ✅ حذف أي Webhook قديم لتجنب التعارض
+try:
+    bot.remove_webhook()
+    print("✅ Webhook removed")
+except:
+    pass
+
+# ========== جلب جميع العملات ==========
 def get_all_coins():
     try:
         url = "https://api.binance.com/api/v3/exchangeInfo"
@@ -44,7 +47,7 @@ def get_all_coins():
 MAIN_COINS = get_all_coins()
 print(f"📊 عدد العملات: {len(MAIN_COINS)}")
 
-# ========== نظام التعلم من الأخطاء ==========
+# ========== نظام التعلم ==========
 SIGNALS_FILE = "signals_log.json"
 PERFORMANCE_FILE = "performance.json"
 
@@ -78,7 +81,6 @@ signals_log = load_signals()
 performance = load_performance()
 
 def log_signal(symbol, signal, score, price):
-    """تسجيل إشارة للتقييم لاحقاً"""
     global signals_log
     new_id = len(signals_log) + 1
     signals_log.append({
@@ -95,7 +97,6 @@ def log_signal(symbol, signal, score, price):
     return new_id
 
 def evaluate_old_signals():
-    """تقييم الإشارات القديمة بعد 24 ساعة"""
     global signals_log, performance
     updated = False
     
@@ -141,7 +142,7 @@ def start_auto_evaluation():
 
 start_auto_evaluation()
 
-# ========== ذاكرة تخزين مؤقتة ==========
+# ========== ذاكرة تخزين ==========
 cache = {}
 CACHE_DURATION = 45
 bot_data = {}
@@ -325,10 +326,9 @@ def get_precise_analysis(symbol):
         success_rate = (success_rate * 0.7) + (performance['accuracy'] * 0.3)
         success_rate = min(0.92, max(0.55, success_rate))
         
-        # تسجيل الإشارة إذا كانت قوية
-        signal_id = None
+        # تسجيل الإشارة
         if signal != "NEUTRAL" and abs_score >= 2:
-            signal_id = log_signal(symbol, signal, score, current_price)
+            log_signal(symbol, signal, score, current_price)
         
         entry = current_price
         stop_loss = round(current_price - (atr * 1.2), 6) if signal == "BUY" else round(current_price + (atr * 1.2), 6)
@@ -352,8 +352,7 @@ def get_precise_analysis(symbol):
             'stop_loss': stop_loss,
             'tp1': tp1,
             'tp2': tp2,
-            'tp3': tp3,
-            'signal_id': signal_id
+            'tp3': tp3
         }
         
     except Exception as e:
@@ -478,11 +477,9 @@ def start(message):
 📊 /daily - أفضل الفرص
 🔍 /coin BTC - تحليل عملة
 📈 /stats - إحصائيات التعلم
-🧠 /learn - نسبة التعلم
 
 ✅ يحلل {len(MAIN_COINS)} عملة
-✅ يتعلم من كل إشارة
-✅ نسبة النجاح الحالية: {performance['accuracy']:.1%}
+✅ نسبة النجاح: {performance['accuracy']:.1%}
 """
     bot.reply_to(message, msg, parse_mode='Markdown')
 
@@ -526,37 +523,17 @@ def stats(message):
 ⏳ قيد التقييم: `{pending}`
 
 📊 عدد العملات: `{len(MAIN_COINS)}`
-⚡ سرعة التحليل: 3-5 ثوانٍ
-
-💡 البوت يتعلم من كل إشارة ويزداد دقة!
 """
     bot.reply_to(message, msg, parse_mode='Markdown')
 
-@bot.message_handler(commands=['learn'])
-def learn(message):
-    msg = f"""
-🧠 *نظام التعلم الذاتي*
-
-📊 نسبة النجاح الحالية: `{performance['accuracy']:.1%}`
-📈 إجمالي الإشارات: `{performance['total']}`
-
-🔍 *كيف يتعلم؟*
-• يسجل كل إشارة يرسلها
-• يقيمها بعد 24 ساعة
-• يحسب نسبة النجاح الفعلية
-• يعدل توقعاته بناءً على النتائج
-
-🎯 الهدف: الوصول إلى 85%+ دقة
-"""
-    bot.reply_to(message, msg, parse_mode='Markdown')
-
+# ✅ معالجة الأزرار بأمان (مع تجنب الخطأ 400)
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
     data = call.data
     chat_id = call.message.chat.id
     
     if chat_id not in bot_data:
-        bot.answer_callback_query(call.id, "انتهت الصلاحية")
+        # ✅ لا نرسل إشعار خطأ، فقط ننتهي بهدوء
         return
     
     if data == "back_main":
@@ -597,8 +574,6 @@ def callback(call):
                                           reply_markup=markup, parse_mode='Markdown')
                 except:
                     pass
-    
-    bot.answer_callback_query(call.id, "✅")
 
 @bot.message_handler(commands=['coin'])
 def coin(message):
@@ -643,15 +618,23 @@ def handle_text(message):
     except:
         pass
 
+# ✅ إضافة خادم Flask الصحي (لحل مشكلة المنفذ نهائياً)
+health_app = Flask(__name__)
+
+@health_app.route('/')
+def health_check():
+    return "Bot is alive!", 200
+
+def run_health_server():
+    health_app.run(host='0.0.0.0', port=10000, debug=False, use_reloader=False)
+
+threading.Thread(target=run_health_server, daemon=True).start()
+print("✅ Health check server started on port 10000")
+
 print("=" * 60)
 print(f"🎯 البوت المتعلم يعمل!")
 print(f"📊 تم تحميل {len(MAIN_COINS)} عملة")
 print(f"📈 نسبة النجاح الحالية: {performance['accuracy']:.1%}")
 print("=" * 60)
-
-try:
-    bot.send_message(CHAT_ID, f"🎯 *البوت المتعلم بدأ العمل!*\n📊 يحلل {len(MAIN_COINS)} عملة\n📈 نسبة النجاح: {performance['accuracy']:.1%}\n💡 أرسل `/daily`", parse_mode='Markdown')
-except:
-    pass
 
 bot.infinity_polling()
