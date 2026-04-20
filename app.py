@@ -9,6 +9,10 @@ from telebot.types import InlineKeyboardMarkup, InlineKeyboardButton
 import os
 from flask import Flask
 
+# ========== إعدادات الوقت ==========
+apihelper.READ_TIMEOUT = 60
+apihelper.CONNECT_TIMEOUT = 60
+
 # ========== إعدادات البوت ==========
 TOKEN = "8770804155:AAGisTnHi_91GiYPOV5m2Hg8x_-h1n4Gy4g"
 CHAT_ID = 7779443498
@@ -16,7 +20,7 @@ CHAT_ID = 7779443498
 
 bot = telebot.TeleBot(TOKEN)
 
-# ✅ حذف أي Webhook قديم لتجنب التعارض
+# ========== إزالة أي webhook موجود ==========
 try:
     bot.remove_webhook()
     print("✅ Webhook removed")
@@ -526,14 +530,12 @@ def stats(message):
 """
     bot.reply_to(message, msg, parse_mode='Markdown')
 
-# ✅ معالجة الأزرار بأمان (مع تجنب الخطأ 400)
 @bot.callback_query_handler(func=lambda call: True)
 def callback(call):
     data = call.data
     chat_id = call.message.chat.id
     
     if chat_id not in bot_data:
-        # ✅ لا نرسل إشعار خطأ، فقط ننتهي بهدوء
         return
     
     if data == "back_main":
@@ -618,23 +620,32 @@ def handle_text(message):
     except:
         pass
 
-# ✅ إضافة خادم Flask الصحي (لحل مشكلة المنفذ نهائياً)
+# ========== خادم Flask الصحي (لـ Render) - التصحيح النهائي ==========
+# إنشاء تطبيق Flask منفصل
 health_app = Flask(__name__)
 
 @health_app.route('/')
+@health_app.route('/health')
 def health_check():
     return "Bot is alive!", 200
 
 def run_health_server():
-    health_app.run(host='0.0.0.0', port=10000, debug=False, use_reloader=False)
+    # استخدام المنفذ الذي يوفره Render أو 10000 كقيمة افتراضية
+    port = int(os.environ.get('PORT', 10000))
+    print(f"✅ Starting health server on port {port}")
+    health_app.run(host='0.0.0.0', port=port, debug=False, use_reloader=False)
 
-threading.Thread(target=run_health_server, daemon=True).start()
-print("✅ Health check server started on port 10000")
+# تشغيل الخادم الصحي في خلفية
+health_thread = threading.Thread(target=run_health_server, daemon=True)
+health_thread.start()
+print("✅ Health check server started")
 
+# ========== التشغيل الرئيسي ==========
 print("=" * 60)
 print(f"🎯 البوت المتعلم يعمل!")
 print(f"📊 تم تحميل {len(MAIN_COINS)} عملة")
 print(f"📈 نسبة النجاح الحالية: {performance['accuracy']:.1%}")
 print("=" * 60)
 
+# تشغيل البوت
 bot.infinity_polling()
